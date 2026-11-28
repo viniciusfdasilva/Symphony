@@ -9,6 +9,7 @@ set(LIBS
   MLIROptLib
   MLIRRegisterAllDialects
   MLIRRegisterAllPasses
+  AudConversion
   MLIRAud
 )
 

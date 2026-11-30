@@ -55,28 +55,28 @@ def Aud_TransposeOp : Aud_Op<"transpose", [Pure, SameOperandsAndResultType]> {
 }
 
 def Aud_AvgOp : Aud_Op<"avg", [Pure, SameOperandsAndResultType]> {
-  let summary   = "Average between two signals";
+  let summary   = "Oscillator whose frequency is the average of the two operands' frequencies";
   let arguments = (ins Aud_SigType:$lhs, Aud_SigType:$rhs);
   let results = (outs Aud_SigType:$output);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($output)";
 }
 
 def Aud_MinOp : Aud_Op<"min", [Pure, SameOperandsAndResultType]> {
-  let summary   = "Min between two signals";
+  let summary   = "Oscillator with the lower frequency of the two operands";
   let arguments = (ins Aud_SigType:$lhs, Aud_SigType:$rhs);
   let results = (outs Aud_SigType:$output);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($output)";
 }
 
 def Aud_MaxOp : Aud_Op<"max", [Pure, SameOperandsAndResultType]> {
-  let summary   = "Max between two signals";
+  let summary   = "Oscillator with the higher frequency of the two operands";
   let arguments = (ins Aud_SigType:$lhs, Aud_SigType:$rhs);
   let results = (outs Aud_SigType:$output);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($output)";
 }
 
 def Aud_ClampOp : Aud_Op<"clamp", [Pure, SameOperandsAndResultType]> {
-  let summary   = "Clamp between two signals";
+  let summary   = "Oscillator whose frequency is clamped to [min, max] Hz";
   let arguments = (ins Aud_SigType:$freq, F32Attr:$min, F32Attr:$max);
   let results = (outs Aud_SigType:$output);
   let assemblyFormat = "$freq `,` $min `,` $max attr-dict `:` type($output)";

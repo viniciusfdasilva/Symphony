@@ -32,7 +32,7 @@ struct AvgLowering : OpConversionPattern<AvgOp> {
     auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
     double fl = lhs.getFreqAttr().getValueAsDouble();
     double fr = rhs.getFreqAttr().getValueAsDouble();
-    double k = ((fl + fr) / 2.0) / sampleRate; // corrigido: sem 2π
+    double k = ((fl + fr) / 2.0) / sampleRate;
 
     Value out = allocAndFillWave(rw, op.getLoc(), ty, shapeOfHigher(lhs, rhs), k,
                                  ty.getDimSize(0));

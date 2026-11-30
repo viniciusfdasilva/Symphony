@@ -9,6 +9,13 @@
 using namespace mlir;
 using namespace mlir::aud;
 
+LogicalResult OscOp::verify() {
+  if (getFreq().convertToDouble() <= 0.0)
+    return emitOpError("frequency must be positive");
+  if (!cast<SigType>(getType()).hasStaticLength())
+    return emitOpError("result type must have a static length (e.g. !aud.sig<f32, 4800>)");
+  return success();
+}
 
 LogicalResult DivOp::verify()
 {

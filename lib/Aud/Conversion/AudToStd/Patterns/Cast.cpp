@@ -1,6 +1,19 @@
 #include "../Patterns.h"
+#include "../Utils/PatternUtils.h"
 
+#include "Aud/IR/AudDialect.h"
+#include "Aud/IR/AudOps.h"
+#include "Aud/IR/AudTypes.h"
+
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Math/IR/Math.h"
+#include "mlir/Dialect/MemRef/IR/MemRef.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/Transforms/DialectConversion.h"
+
+#include <algorithm>
+#include <cmath>
 
 using namespace mlir;
 using namespace mlir::aud;

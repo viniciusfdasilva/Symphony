@@ -1,18 +1,61 @@
 #include "../Patterns.h"
-#include "../Utils/LoopBuilder.h"
-#include "../Utils/WaveGen.h"
+#include "../Utils/PatternUtils.h"
 
+#include "Aud/IR/AudDialect.h"
 #include "Aud/IR/AudOps.h"
 #include "Aud/IR/AudTypes.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/Transforms/DialectConversion.h"
+
+#include <algorithm>
 #include <cmath>
+#include "../Utils/WaveGen.h"
 
 using namespace mlir;
 using namespace mlir::aud;
 
 namespace {
+
+struct TransposeLowering : OpConversionPattern<TransposeOp> {
+  TransposeLowering(const TypeConverter &tc, MLIRContext *ctx, double sampleRate)
+      : OpConversionPattern<TransposeOp>(tc, ctx), sampleRate(sampleRate) {}
+
+  LogicalResult
+  matchAndRewrite(TransposeOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+
+    auto osc = op.getFreq().getDefiningOp<OscOp>();
+    if (!osc)
+      return rw.notifyMatchFailure(op, "input must come directly from aud.osc");
+
+    WaveShape shape = osc.getShape();
+    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
+    Value out = allocSignal(rw, loc, ty);
+
+    int32_t semitone = op.getSemitone();
+    double newHz = osc.getFreq().convertToDouble() * std::pow(2.0, semitone / 12.0);
+    double step = newHz / sampleRate;                 // ciclos/amostra, sem 2π
+    Value k = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(step));
+
+    buildLoop(rw, loc, signalLength(rw, loc, ty),
+              [&](OpBuilder &b, Location l, Value i) {
+                Value s = generateWave(shape, k, b, l, i);
+                memref::StoreOp::create(b, l, s, out, ValueRange{i});
+    });
+
+    rw.replaceOp(op, out);
+    return success();
+  }
+
+  private:
+    double sampleRate;
+};
 
 struct OscLowering : OpConversionPattern<OscOp> {
   OscLowering(const TypeConverter &tc, MLIRContext *ctx, double sampleRate)
@@ -26,53 +69,18 @@ struct OscLowering : OpConversionPattern<OscOp> {
 
     double freq = op.getFreqAttr().getValueAsDouble();
     WaveShape shape = op.getShape();
-    int64_t samples = op.getSamplesAttr().getInt();
 
-    Value out;
-    if (ty.isDynamicDim(0)) {
-      Value n = arith::ConstantIndexOp::create(rw, loc, samples);
-      out = memref::AllocOp::create(rw, loc, ty, ValueRange{n});
-    } else {
-      if (ty.getDimSize(0) != samples)
-        return rw.notifyMatchFailure(op, "result size doesn't match samples");
-      out = memref::AllocOp::create(rw, loc, ty);
-    }
+    // O comprimento vem do tipo de resultado (OscOp::verify garante tipo estático).
+    Value out = allocSignal(rw, loc, ty);
 
-    double k = freq / sampleRate; // ciclos/amostra, sem 2π
+    double k = freq / sampleRate;
     Value kV = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(k));
 
-    buildLoop(rw, loc, samples, [&](OpBuilder &b, Location l, Value i) {
+    buildLoop(rw, loc, signalLength(rw, loc, ty), [&](OpBuilder &b, Location l, Value i) {
       Value s = generateWave(shape, kV, b, l, i);
       memref::StoreOp::create(b, l, s, out, ValueRange{i});
     });
 
-    rw.replaceOp(op, out);
-    return success();
-  }
-
-private:
-  double sampleRate;
-};
-
-struct TransposeLowering : OpConversionPattern<TransposeOp> {
-  TransposeLowering(const TypeConverter &tc, MLIRContext *ctx, double sampleRate)
-      : OpConversionPattern<TransposeOp>(tc, ctx), sampleRate(sampleRate) {}
-
-  LogicalResult
-  matchAndRewrite(TransposeOp op, OpAdaptor adaptor,
-                  ConversionPatternRewriter &rw) const override {
-    auto osc = op.getFreq().getDefiningOp<OscOp>();
-    if (!osc)
-      return rw.notifyMatchFailure(op, "input must come directly from aud.osc");
-
-    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
-
-    int32_t semitone = op.getSemitone();
-    double newHz = osc.getFreq().convertToDouble() * std::pow(2.0, semitone / 12.0);
-    double k = newHz / sampleRate; // ciclos/amostra, sem 2π (corrigido)
-
-    Value out = allocAndFillWave(rw, op.getLoc(), ty, osc.getShape(), k,
-                                 ty.getDimSize(0));
     rw.replaceOp(op, out);
     return success();
   }

@@ -1,13 +1,19 @@
-
 #!/usr/bin/env python3
 """
-Usage: scripts/play.py <player> <input.mlir> [seconds] [output.wav]
+Usage: scripts/play.py [--no-dealloc] <player> <input.mlir> [seconds] [output.wav]
 
 Examples:
   scripts/play.py aplay examples/tone.mlir
   scripts/play.py mpv examples/tone.mlir 3 /tmp/test.wav
   scripts/play.py "ffplay -nodisp -autoexit" examples/tone.mlir
   scripts/play.py none examples/tone.mlir
+
+Signal length:
+  The length of a signal now lives in its type (!aud.sig<f32, N>), not in a
+  pass option. To keep the [seconds] argument useful, every occurrence of the
+  token __N__ in the .mlir is replaced by seconds * SAMPLE_RATE before
+  compiling. Files without __N__ are compiled as they are, and their duration
+  is whatever their types say.
 
 Environment:
   SYMPHONY_ROOT   Project root (default: detected from this script)
@@ -20,6 +26,7 @@ import ctypes
 import ctypes.util
 import os
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -28,6 +35,7 @@ import wave
 from pathlib import Path
 
 SAMPLE_RATE = 48000
+LENGTH_TOKEN = "__N__"
 
 # ---------------------------------------------------------
 # Project paths (dynamic detection)
@@ -115,10 +123,34 @@ def find_llvm_tool(name):
 
 
 # ---------------------------------------------------------
+# Source preparation
+# ---------------------------------------------------------
+
+def prepare_source(mlir: Path, name: str, nsamples: int) -> Path:
+    """
+    Substitute __N__ by the number of samples. Returns the file to compile.
+    """
+
+    text = mlir.read_text()
+
+    if LENGTH_TOKEN not in text:
+        print(
+            f"Note: {mlir.name} has no {LENGTH_TOKEN}; the duration argument "
+            "is ignored and the length comes from the types in the file."
+        )
+        return mlir
+
+    out = WORK / f"{name}.prepared.mlir"
+    out.write_text(text.replace(LENGTH_TOKEN, str(nsamples)))
+
+    return out
+
+
+# ---------------------------------------------------------
 # Compilation
 # ---------------------------------------------------------
 
-def compile_to_shared_lib(mlir: Path, name: str, block: int) -> Path:
+def compile_to_shared_lib(mlir: Path, name: str, dealloc: bool) -> Path:
 
     llvm_mlir = WORK / f"{name}.llvm.mlir"
     ll = WORK / f"{name}.ll"
@@ -130,10 +162,13 @@ def compile_to_shared_lib(mlir: Path, name: str, block: int) -> Path:
 
     print("==> Lowering (aud -> LLVM dialect)")
 
-    run([
-        AUD_OPT,
-        mlir,
-        f"--convert-aud-to-std=block-size={block} sample-rate={SAMPLE_RATE}",
+    passes = [f"--convert-aud-to-std=sample-rate={SAMPLE_RATE}"]
+
+    if dealloc:
+        # Frees the intermediate buffers (must run while still on memref).
+        passes.append("--buffer-deallocation-pipeline")
+
+    passes += [
         "--convert-scf-to-cf",
         "--convert-cf-to-llvm",
         "--convert-arith-to-llvm",
@@ -141,9 +176,9 @@ def compile_to_shared_lib(mlir: Path, name: str, block: int) -> Path:
         "--finalize-memref-to-llvm",
         "--convert-func-to-llvm",
         "--reconcile-unrealized-casts",
-        "-o",
-        llvm_mlir,
-    ])
+    ]
+
+    run([AUD_OPT, mlir, *passes, "-o", llvm_mlir])
 
     print("==> LLVM IR and object file")
 
@@ -230,6 +265,14 @@ def render(so: Path) -> list:
 
 def write_wav(path: Path, samples: list):
 
+    peak = max((abs(x) for x in samples), default=0.0)
+
+    if peak > 1.0:
+        print(
+            f"Warning: peak {peak:.2f} > 1.0, the WAV will clip. "
+            "Lower the gains in the .mlir."
+        )
+
     pcm = struct.pack(
         f"<{len(samples)}h",
         *(
@@ -257,6 +300,12 @@ def main():
     )
 
     ap.add_argument(
+        "--no-dealloc",
+        action="store_true",
+        help="skip --buffer-deallocation-pipeline (intermediate buffers leak)",
+    )
+
+    ap.add_argument(
         "player",
         help='"aplay", "mpv", "ffplay -nodisp -autoexit" or "none"',
     )
@@ -272,7 +321,7 @@ def main():
         nargs="?",
         type=float,
         default=1.0,
-        help="duration in seconds (default: 1)",
+        help=f"duration in seconds, substituted into {LENGTH_TOKEN} (default: 1)",
     )
 
     ap.add_argument(
@@ -310,7 +359,7 @@ def main():
         else WORK / f"{name}.wav"
     )
 
-    block = int(SAMPLE_RATE * args.duration)
+    nsamples = int(SAMPLE_RATE * args.duration)
 
     print(f"Project root: {ROOT}")
     print(f"Build directory: {BUILD}")
@@ -318,7 +367,7 @@ def main():
 
     print(
         f"==> {name}: {args.duration}s, "
-        f"block of {block} samples at {SAMPLE_RATE} Hz"
+        f"{nsamples} samples at {SAMPLE_RATE} Hz"
     )
 
     if "llvm.emit_c_interface" not in input_file.read_text():
@@ -329,10 +378,12 @@ def main():
             file=sys.stderr,
         )
 
+    source = prepare_source(input_file, name, nsamples)
+
     so = compile_to_shared_lib(
-        input_file,
+        source,
         name,
-        block,
+        dealloc=not args.no_dealloc,
     )
 
     print(f"==> Generating {wav}")
@@ -366,4 +417,3 @@ if __name__ == "__main__":
             f"Command failed ({e.returncode}): "
             f"{' '.join(map(str, e.cmd))}"
         )
-

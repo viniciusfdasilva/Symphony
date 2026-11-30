@@ -1,21 +1,25 @@
 #include "../Patterns.h"
-#include "../Utils/WaveGen.h"
+#include "../Utils/PatternUtils.h"
 
+#include "Aud/IR/AudDialect.h"
 #include "Aud/IR/AudOps.h"
 #include "Aud/IR/AudTypes.h"
 
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Math/IR/Math.h"
+#include "mlir/Dialect/MemRef/IR/MemRef.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/Transforms/DialectConversion.h"
+
 #include <algorithm>
+#include <cmath>
+#include "../Utils/WaveGen.h"
 
 using namespace mlir;
 using namespace mlir::aud;
 
 namespace {
-
-WaveShape shapeOfHigher(OscOp lhs, OscOp rhs) {
-  double fl = lhs.getFreqAttr().getValueAsDouble();
-  double fr = rhs.getFreqAttr().getValueAsDouble();
-  return (fl >= fr ? lhs : rhs).getShape();
-}
 
 struct AvgLowering : OpConversionPattern<AvgOp> {
   AvgLowering(const TypeConverter &tc, MLIRContext *ctx, double sampleRate)
@@ -24,18 +28,32 @@ struct AvgLowering : OpConversionPattern<AvgOp> {
   LogicalResult
   matchAndRewrite(AvgOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
+
     auto lhs = op.getLhs().getDefiningOp<OscOp>();
     auto rhs = op.getRhs().getDefiningOp<OscOp>();
+
     if (!lhs || !rhs)
       return rw.notifyMatchFailure(op, "avg operands must be produced by aud.osc");
 
-    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
-    double fl = lhs.getFreqAttr().getValueAsDouble();
-    double fr = rhs.getFreqAttr().getValueAsDouble();
-    double k = ((fl + fr) / 2.0) / sampleRate;
+    double freq_lhs_in_hz = lhs.getFreqAttr().getValueAsDouble();
+    double freq_rhs_in_hz = rhs.getFreqAttr().getValueAsDouble();
 
-    Value out = allocAndFillWave(rw, op.getLoc(), ty, shapeOfHigher(lhs, rhs), k,
-                                 ty.getDimSize(0));
+    OscOp winner = (freq_lhs_in_hz >= freq_rhs_in_hz) ? lhs : rhs;
+    WaveShape shape = winner.getShape();
+
+    double avg_freq_in_hz  = static_cast<double>((freq_lhs_in_hz+freq_rhs_in_hz)/2.0);
+    double step = avg_freq_in_hz / sampleRate;        // ciclos/amostra, sem 2π
+    
+    Value out = allocSignal(rw, loc, ty);
+    Value k = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(step));
+
+    buildLoop(rw, loc, signalLength(rw, loc, ty), [&](OpBuilder &b, Location l, Value i) {
+      Value s = generateWave(shape, k, b, l, i);
+      memref::StoreOp::create(b, l, s, out, ValueRange{i});
+    });
+
     rw.replaceOp(op, out);
     return success();
   }
@@ -51,17 +69,30 @@ struct MinLowering : OpConversionPattern<MinOp> {
   LogicalResult
   matchAndRewrite(MinOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
     auto lhs = op.getLhs().getDefiningOp<OscOp>();
     auto rhs = op.getRhs().getDefiningOp<OscOp>();
+
     if (!lhs || !rhs)
       return rw.notifyMatchFailure(op, "min operands must be produced by aud.osc");
 
-    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
-    double hz = std::min(lhs.getFreqAttr().getValueAsDouble(),
-                         rhs.getFreqAttr().getValueAsDouble());
+    double freq_lhs_in_hz = lhs.getFreqAttr().getValueAsDouble();
+    double freq_rhs_in_hz = rhs.getFreqAttr().getValueAsDouble();
 
-    Value out = allocAndFillWave(rw, op.getLoc(), ty, shapeOfHigher(lhs, rhs),
-                                 hz / sampleRate, ty.getDimSize(0));
+    OscOp winner = (freq_lhs_in_hz >= freq_rhs_in_hz) ? lhs : rhs;
+    WaveShape shape = winner.getShape();
+    double min_freq_in_hz  = static_cast<double>(std::min(freq_lhs_in_hz, freq_rhs_in_hz));
+    
+    double k = min_freq_in_hz / sampleRate;
+    Value out = allocSignal(rw, loc, ty);
+    Value kV  = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(k));
+
+    buildLoop(rw, loc, signalLength(rw, loc, ty), [&](OpBuilder &b, Location l, Value i) {
+      Value s = generateWave(shape, kV, b, l, i);
+      memref::StoreOp::create(b, l, s, out, ValueRange{i});
+    });
+
     rw.replaceOp(op, out);
     return success();
   }
@@ -77,17 +108,32 @@ struct MaxLowering : OpConversionPattern<MaxOp> {
   LogicalResult
   matchAndRewrite(MaxOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
+
     auto lhs = op.getLhs().getDefiningOp<OscOp>();
     auto rhs = op.getRhs().getDefiningOp<OscOp>();
     if (!lhs || !rhs)
       return rw.notifyMatchFailure(op, "max operands must be produced by aud.osc");
 
-    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
-    double hz = std::max(lhs.getFreqAttr().getValueAsDouble(),
-                         rhs.getFreqAttr().getValueAsDouble());
+    double freqLhs = lhs.getFreqAttr().getValueAsDouble();
+    double freqRhs = rhs.getFreqAttr().getValueAsDouble();
 
-    Value out = allocAndFillWave(rw, op.getLoc(), ty, shapeOfHigher(lhs, rhs),
-                                 hz / sampleRate, ty.getDimSize(0));
+    OscOp winner = (freqLhs >= freqRhs) ? lhs : rhs;
+    WaveShape shape = winner.getShape();
+    double maxFreqHz = std::max(freqLhs, freqRhs);
+
+    double k = maxFreqHz / sampleRate;                  // ciclos/amostra, sem 2π
+
+    Value out = allocSignal(rw, loc, ty);
+    Value kV  = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(k));
+
+    buildLoop(rw, loc, signalLength(rw, loc, ty),
+              [&](OpBuilder &b, Location l, Value i) {
+      Value s = generateWave(shape, kV, b, l, i);
+      memref::StoreOp::create(b, l, s, out, ValueRange{i});
+    });
+
     rw.replaceOp(op, out);
     return success();
   }
@@ -103,21 +149,34 @@ struct ClampLowering : OpConversionPattern<ClampOp> {
   LogicalResult
   matchAndRewrite(ClampOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
 
+    // o sinal de entrada precisa vir direto de uma aud.osc
     auto osc = op.getFreq().getDefiningOp<OscOp>();
     if (!osc)
       return rw.notifyMatchFailure(op, "clamp operand must be produced by aud.osc");
+
+    WaveShape shape = osc.getShape();                         // shape vem da osc
+    double freqHz   = osc.getFreqAttr().getValueAsDouble();
 
     double lo = adaptor.getMin().convertToDouble();
     double hi = adaptor.getMax().convertToDouble();
     if (lo > hi)
       return rw.notifyMatchFailure(op, "min greater than max");
 
-    auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
-    double hz = std::clamp(osc.getFreqAttr().getValueAsDouble(), lo, hi);
+    double clampedHz = std::clamp(freqHz, lo, hi);
+    double k = clampedHz / sampleRate;                        // ciclos/amostra, sem 2π
 
-    Value out = allocAndFillWave(rw, op.getLoc(), ty, osc.getShape(),
-                                 hz / sampleRate, ty.getDimSize(0));
+    Value out = allocSignal(rw, loc, ty);
+    Value kV  = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(k));
+
+    buildLoop(rw, loc, signalLength(rw, loc, ty),
+              [&](OpBuilder &b, Location l, Value i) {
+      Value s = generateWave(shape, kV, b, l, i);
+      memref::StoreOp::create(b, l, s, out, ValueRange{i});
+    });
+
     rw.replaceOp(op, out);
     return success();
   }

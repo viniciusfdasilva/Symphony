@@ -26,9 +26,8 @@ struct ConvertAudToStdPass
   ConvertAudToStdPass() = default;
   ConvertAudToStdPass(const ConvertAudToStdPass &other) : PassWrapper(other) {}
 
-  Option<int64_t> blockSize{*this, "block-size",
-                            llvm::cl::desc("Samples per block"),
-                            llvm::cl::init(128)};
+  // block-size foi removido: o comprimento do sinal vem do tipo
+  // (!aud.sig<f32, N> ou !aud.sig<f32, ?>).
   Option<double> sampleRate{*this, "sample-rate",
                             llvm::cl::desc("Sample rate in Hz"),
                             llvm::cl::init(48000.0)};
@@ -45,18 +44,14 @@ struct ConvertAudToStdPass
 
   void runOnOperation() override {
     MLIRContext *ctx = &getContext();
-    int64_t n = blockSize;
     double sr = sampleRate;
 
+    // Única conversão de !aud.sig: N estático -> memref<NxT>,
+    // `?` (ShapedType::kDynamic) -> memref<?xT>.
     TypeConverter tc;
     tc.addConversion([](Type t) { return t; });
-    tc.addConversion([n](SigType t) -> Type {
-      return MemRefType::get({n}, t.getElementType());
-    });
-    // ATENÇÃO: o MLIR tenta os conversores do último para o primeiro, então
-    // este (dinâmico) é o que vence. Remova um dos dois conforme a intenção.
     tc.addConversion([](SigType t) -> Type {
-      return MemRefType::get({ShapedType::kDynamic}, t.getElementType());
+      return MemRefType::get({t.getLength()}, t.getElementType());
     });
 
     ConversionTarget target(*ctx);

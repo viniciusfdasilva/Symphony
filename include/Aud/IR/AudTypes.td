@@ -9,10 +9,14 @@ class Aud_Type<string name, string typeMnemonic, list<Trait> traits = []>
   let mnemonic = typeMnemonic;
 }
 
-def Aud_SigType : TypeDef<Aud_Dialect, "Sig"> {
-  let mnemonic = "sig";
-  let parameters = (ins "Type":$elementType, "Type":$lengthType);
-  let assemblyFormat = "`<` $elementType `,` $lengthType `>`";
+def Aud_SigType : Aud_Type<"Sig", "sig"> {
+  let summary = "Audio signal: a buffer of samples";
+  let parameters = (ins "Type":$elementType, "int64_t":$length);
+  let assemblyFormat = "`<` $elementType `,` custom<SigLength>($length) `>`";
+  let genVerifyDecl = 1;
+  let extraClassDeclaration = [{
+    bool hasStaticLength() const { return getLength() >= 0; }
+  }];
 }
 
 #endif // AUD_TYPES

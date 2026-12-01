@@ -79,6 +79,8 @@ struct ConvertAudToStdPass
     populateAudCastPatterns(tc, patterns);
     populateAudOscillatorPatterns(tc, patterns, sr);
     populateAudCombinatorPatterns(tc, patterns, sr);
+    populateAudEnvelopePatterns(tc, patterns, sr);
+    populateAudSequencePatterns(tc, patterns);
     populateFunctionOpInterfaceTypeConversionPattern<func::FuncOp>(patterns, tc);
     populateReturnOpTypeConversionPattern(patterns, tc);
     populateCallOpTypeConversionPattern(patterns, tc);

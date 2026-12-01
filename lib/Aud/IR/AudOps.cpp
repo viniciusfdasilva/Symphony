@@ -75,3 +75,45 @@ LogicalResult OscOp::verify() {
     return emitOpError("result type must have a static length (e.g. !aud.sig<f32, 4800>)");
   return success();
 }
+
+LogicalResult EnvOp::verify() {
+  if (getAttack().convertToDouble() < 0.0)
+    return emitOpError("attack must be non-negative");
+  if (getRelease().convertToDouble() < 0.0)
+    return emitOpError("release must be non-negative");
+  return success();
+}
+
+LogicalResult SilenceOp::verify() {
+  if (!cast<SigType>(getType()).hasStaticLength())
+    return emitOpError("result type must have a static length (e.g. !aud.sig<f32, 4800>)");
+  return success();
+}
+
+LogicalResult ConcatOp::verify() {
+  if (getInputs().empty())
+    return emitOpError("expects at least one operand");
+
+  auto outTy = cast<SigType>(getType());
+  int64_t sum = 0;
+  bool anyDynamic = false;
+
+  for (Value v : getInputs()) {
+    auto t = cast<SigType>(v.getType());
+    if (t.getElementType() != outTy.getElementType())
+      return emitOpError("operands and result must have the same element type");
+    if (t.hasStaticLength())
+      sum += t.getLength();
+    else
+      anyDynamic = true;
+  }
+
+  if (anyDynamic) {
+    if (outTy.hasStaticLength())
+      return emitOpError("result length must be '?' when an operand has dynamic length");
+  } else if (!outTy.hasStaticLength() || outTy.getLength() != sum) {
+    return emitOpError() << "result length must be " << sum
+                         << " (the sum of the operand lengths)";
+  }
+  return success();
+}

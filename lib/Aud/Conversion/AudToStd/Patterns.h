@@ -13,6 +13,12 @@ void populateAudOscillatorPatterns(const TypeConverter &tc, RewritePatternSet &p
 /// Avg, Min, Max, Clamp
 void populateAudCombinatorPatterns(const TypeConverter &tc, RewritePatternSet &patterns, double sampleRate);
 
+/// Env (attack/release em segundos -> amostras)
+void populateAudEnvelopePatterns(const TypeConverter &tc, RewritePatternSet &patterns, double sampleRate);
+
+/// Concat, Silence
+void populateAudSequencePatterns(const TypeConverter &tc, RewritePatternSet &patterns);
+
 /// UnrealizedConversionCast
 void populateAudCastPatterns(const TypeConverter &tc, RewritePatternSet &patterns);
 

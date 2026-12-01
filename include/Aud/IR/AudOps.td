@@ -110,6 +110,19 @@ def Aud_ClampOp : Aud_Op<"clamp", [Pure, SameOperandsAndResultType]> {
 
 def Aud_ReverbOp : Aud_Op<"reverb", [Pure, SameOperandsAndResultType]> {
   let summary   = "Reverb from signal";
+  let description = [{
+    Feedback delay line: each output sample adds `decay` times the output
+    from `delay` seconds earlier (zero initial state). `delay` must be
+    positive and `decay` in [0, 1), so the feedback is stable.
+
+    The op keeps state across samples, but under the dialect's whole-buffer
+    model that state is internal and starts at zero, so the result depends
+    only on the operand: that is why the op is `Pure`. If block streaming is
+    ever added, this op must take and return its state explicitly and stop
+    being `Pure`.
+
+    There is no lowering for this op yet.
+  }];
   let arguments = (ins Aud_SigType:$input, F32Attr:$delay, F32Attr:$decay);
   let results   = (outs Aud_SigType:$output);
   let assemblyFormat = "$input `,` $delay `,` $decay attr-dict `:` type($output)";
@@ -130,6 +143,54 @@ def Aud_OscOp : Aud_Op<"osc", [Pure]> {
                        DefaultValuedAttr<F32Attr, "0.5">:$duty);
   let results = (outs Aud_SigType:$output);
   let assemblyFormat = "attr-dict `:` type($output)";
+  let hasVerifier = 1;
+}
+
+def Aud_EnvOp : Aud_Op<"env", [Pure, SameOperandsAndResultType]> {
+  let summary = "Linear attack/release envelope (removes clicks at the ends)";
+  let description = [{
+    Multiplies the signal by a trapezoidal gain: it rises linearly from 0 to 1
+    over `attack` seconds at the start, stays at 1, and falls linearly to 0
+    over `release` seconds at the end. With a ramp time above 0, the first
+    (resp. last) sample is exactly 0. A time of 0 disables that ramp. If
+    `attack + release` is longer than the signal, the ramps meet and the gain
+    peaks below 1.
+
+    Times are converted to samples with the `sample-rate` of the conversion
+    pass.
+  }];
+  let arguments = (ins Aud_SigType:$input, F32Attr:$attack, F32Attr:$release);
+  let results = (outs Aud_SigType:$output);
+  let assemblyFormat = "$input `,` $attack `,` $release attr-dict `:` type($output)";
+  let hasVerifier = 1;
+}
+
+def Aud_SilenceOp : Aud_Op<"silence", [Pure]> {
+  let summary = "Signal of zeros (a pause)";
+  let description = [{
+    The number of samples is the length of the result type, which must be
+    static (e.g. `!aud.sig<f32, 4800>`).
+  }];
+  let results = (outs Aud_SigType:$output);
+  let assemblyFormat = "attr-dict `:` type($output)";
+  let hasVerifier = 1;
+}
+
+def Aud_ConcatOp : Aud_Op<"concat", [Pure]> {
+  let summary = "Plays the operands one after another";
+  let description = [{
+    The result has the samples of the first operand, followed by those of the
+    second, and so on. All signals must have the same element type. The result
+    length is the sum of the operand lengths, or `?` if any operand length is
+    dynamic.
+
+    ```mlir
+    %c = aud.concat %a, %b : !aud.sig<f32, 4>, !aud.sig<f32, 8> -> !aud.sig<f32, 12>
+    ```
+  }];
+  let arguments = (ins Variadic<Aud_SigType>:$inputs);
+  let results = (outs Aud_SigType:$output);
+  let assemblyFormat = "$inputs attr-dict `:` type($inputs) `->` type($output)";
   let hasVerifier = 1;
 }
 

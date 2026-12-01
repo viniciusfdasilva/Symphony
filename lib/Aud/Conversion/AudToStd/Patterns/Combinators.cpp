@@ -42,6 +42,7 @@ struct AvgLowering : OpConversionPattern<AvgOp> {
 
     OscOp winner = (freq_lhs_in_hz >= freq_rhs_in_hz) ? lhs : rhs;
     WaveShape shape = winner.getShape();
+    double duty = winner.getDutyAttr().getValueAsDouble();
 
     double avg_freq_in_hz  = static_cast<double>((freq_lhs_in_hz+freq_rhs_in_hz)/2.0);
     double step = avg_freq_in_hz / sampleRate;        // ciclos/amostra, sem 2π
@@ -50,7 +51,7 @@ struct AvgLowering : OpConversionPattern<AvgOp> {
     Value k = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(step));
 
     buildLoop(rw, loc, signalLength(rw, loc, ty), [&](OpBuilder &b, Location l, Value i) {
-      Value s = generateWave(shape, k, b, l, i);
+      Value s = generate_sound(shape, k, b, l, i, duty);
       memref::StoreOp::create(b, l, s, out, ValueRange{i});
     });
 
@@ -82,6 +83,7 @@ struct MinLowering : OpConversionPattern<MinOp> {
 
     OscOp winner = (freq_lhs_in_hz >= freq_rhs_in_hz) ? lhs : rhs;
     WaveShape shape = winner.getShape();
+    double duty = winner.getDutyAttr().getValueAsDouble();
     double min_freq_in_hz  = static_cast<double>(std::min(freq_lhs_in_hz, freq_rhs_in_hz));
     
     double k = min_freq_in_hz / sampleRate;
@@ -89,7 +91,7 @@ struct MinLowering : OpConversionPattern<MinOp> {
     Value kV  = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(k));
 
     buildLoop(rw, loc, signalLength(rw, loc, ty), [&](OpBuilder &b, Location l, Value i) {
-      Value s = generateWave(shape, kV, b, l, i);
+      Value s = generate_sound(shape, kV, b, l, i, duty);
       memref::StoreOp::create(b, l, s, out, ValueRange{i});
     });
 
@@ -121,6 +123,7 @@ struct MaxLowering : OpConversionPattern<MaxOp> {
 
     OscOp winner = (freqLhs >= freqRhs) ? lhs : rhs;
     WaveShape shape = winner.getShape();
+    double duty = winner.getDutyAttr().getValueAsDouble();
     double maxFreqHz = std::max(freqLhs, freqRhs);
 
     double k = maxFreqHz / sampleRate;                  // ciclos/amostra, sem 2π
@@ -130,7 +133,7 @@ struct MaxLowering : OpConversionPattern<MaxOp> {
 
     buildLoop(rw, loc, signalLength(rw, loc, ty),
               [&](OpBuilder &b, Location l, Value i) {
-      Value s = generateWave(shape, kV, b, l, i);
+      Value s = generate_sound(shape, kV, b, l, i, duty);
       memref::StoreOp::create(b, l, s, out, ValueRange{i});
     });
 
@@ -153,11 +156,12 @@ struct ClampLowering : OpConversionPattern<ClampOp> {
     auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
 
     // o sinal de entrada precisa vir direto de uma aud.osc
-    auto osc = op.getFreq().getDefiningOp<OscOp>();
+    auto osc = op.getInput().getDefiningOp<OscOp>();
     if (!osc)
       return rw.notifyMatchFailure(op, "clamp operand must be produced by aud.osc");
 
     WaveShape shape = osc.getShape();                         // shape vem da osc
+    double duty = osc.getDutyAttr().getValueAsDouble();
     double freqHz   = osc.getFreqAttr().getValueAsDouble();
 
     double lo = adaptor.getMin().convertToDouble();
@@ -173,7 +177,7 @@ struct ClampLowering : OpConversionPattern<ClampOp> {
 
     buildLoop(rw, loc, signalLength(rw, loc, ty),
               [&](OpBuilder &b, Location l, Value i) {
-      Value s = generateWave(shape, kV, b, l, i);
+      Value s = generate_sound(shape, kV, b, l, i, duty);
       memref::StoreOp::create(b, l, s, out, ValueRange{i});
     });
 

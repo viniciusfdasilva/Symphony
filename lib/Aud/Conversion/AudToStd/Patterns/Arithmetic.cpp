@@ -97,12 +97,12 @@ struct MulLowering : OpConversionPattern<MulOp> {
   LogicalResult matchAndRewrite(MulOp op, OpAdaptor adaptor, ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
-    Value out      = allocSignal(rw, loc, ty, adaptor.getFreq());
-    Value freq     = adaptor.getFreq();
+    Value out      = allocSignal(rw, loc, ty, adaptor.getInput());
+    Value freq     = adaptor.getInput();
     float factor = static_cast<float>(adaptor.getFactor().convertToDouble());
     Value k = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(factor));
     
-    buildLoop(rw, loc, signalLength(rw, loc, ty, adaptor.getFreq()), [&](OpBuilder &b, Location l, Value i){
+    buildLoop(rw, loc, signalLength(rw, loc, ty, adaptor.getInput()), [&](OpBuilder &b, Location l, Value i){
       Value x = memref::LoadOp::create(b,l, freq, ValueRange{i});
       Value y = arith::MulFOp::create(b, l, x, k);
       memref::StoreOp::create(b, l, y, out, ValueRange{i});
@@ -120,12 +120,12 @@ struct DivLowering : OpConversionPattern<DivOp> {
     Location loc = op.getLoc();
 
     auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
-    Value out  = allocSignal(rw, loc, ty, adaptor.getFreq());
-    Value freq = adaptor.getFreq();
+    Value out  = allocSignal(rw, loc, ty, adaptor.getInput());
+    Value freq = adaptor.getInput();
     float factor = static_cast<float>(adaptor.getFactor().convertToDouble());
     Value k = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(factor));
 
-    buildLoop(rw, loc, signalLength(rw, loc, ty, adaptor.getFreq()), [&](OpBuilder &b, Location l, Value i){
+    buildLoop(rw, loc, signalLength(rw, loc, ty, adaptor.getInput()), [&](OpBuilder &b, Location l, Value i){
       Value x = memref::LoadOp::create(b, l, freq, ValueRange{i});
       Value y = arith::DivFOp::create(b, l, x, k);
       memref::StoreOp::create(b,l,y,out, ValueRange{i});

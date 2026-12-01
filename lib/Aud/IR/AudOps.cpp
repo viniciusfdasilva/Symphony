@@ -1,5 +1,6 @@
 #include "Aud/IR/AudOps.h"
 #include "Aud/IR/AudDialect.h"
+#include "Aud/IR/AudTypes.h"
 
 #define GET_OP_CLASSES
 #include "Aud/IR/AudOps.cpp.inc"
@@ -9,13 +10,6 @@
 using namespace mlir;
 using namespace mlir::aud;
 
-LogicalResult OscOp::verify() {
-  if (getFreq().convertToDouble() <= 0.0)
-    return emitOpError("frequency must be positive");
-  if (!cast<SigType>(getType()).hasStaticLength())
-    return emitOpError("result type must have a static length (e.g. !aud.sig<f32, 4800>)");
-  return success();
-}
 
 LogicalResult DivOp::verify()
 {
@@ -23,10 +17,43 @@ LogicalResult DivOp::verify()
     return success();
 }
 
+// avg/min/max/clamp/transpose combinam osciladores: os operandos precisam
+// vir de aud.osc (o lowering lê frequência e forma de onda da op de origem).
+static LogicalResult requireOsc(Operation *op, Value v, StringRef what)
+{
+    if (!v.getDefiningOp<OscOp>())
+        return op->emitOpError() << what << " must be produced by aud.osc";
+    return success();
+}
+
+LogicalResult TransposeOp::verify()
+{
+    return requireOsc(getOperation(), getInput(), "operand");
+}
+
+LogicalResult AvgOp::verify()
+{
+    if (failed(requireOsc(getOperation(), getLhs(), "lhs"))) return failure();
+    return requireOsc(getOperation(), getRhs(), "rhs");
+}
+
+LogicalResult MinOp::verify()
+{
+    if (failed(requireOsc(getOperation(), getLhs(), "lhs"))) return failure();
+    return requireOsc(getOperation(), getRhs(), "rhs");
+}
+
+LogicalResult MaxOp::verify()
+{
+    if (failed(requireOsc(getOperation(), getLhs(), "lhs"))) return failure();
+    return requireOsc(getOperation(), getRhs(), "rhs");
+}
+
 LogicalResult ClampOp::verify()
 {
-    if(this->getMax().convertToDouble() < this->getMin().convertToDouble()) return emitOpError("Max value must be greater than min value.");
-    return success();
+    if (getMax().convertToDouble() < getMin().convertToDouble())
+        return emitOpError("max must be >= min");
+    return requireOsc(getOperation(), getInput(), "operand");
 }
 
 LogicalResult ReverbOp::verify() {
@@ -35,5 +62,16 @@ LogicalResult ReverbOp::verify() {
   double d = getDecayAttr().getValueAsDouble();
   if (d < 0.0 || d >= 1.0)
     return emitOpError("decay must be in [0, 1) for the feedback to be stable");
+  return success();
+}
+
+LogicalResult OscOp::verify() {
+  if (getFreq().convertToDouble() <= 0.0)
+    return emitOpError("frequency must be positive");
+  double duty = getDutyAttr().getValueAsDouble();
+  if (duty <= 0.0 || duty >= 1.0)
+    return emitOpError("duty must be in (0, 1)");
+  if (!cast<SigType>(getType()).hasStaticLength())
+    return emitOpError("result type must have a static length (e.g. !aud.sig<f32, 4800>)");
   return success();
 }

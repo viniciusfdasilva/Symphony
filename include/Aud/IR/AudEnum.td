@@ -12,7 +12,7 @@ def Aud_WaveShape : I32EnumAttr<"WaveShape", "waveform shape",
     [Aud_WaveSine, Aud_WaveSquare, Aud_WavePulse, Aud_WaveSaw,
      Aud_WaveTriangle]> {
   let cppNamespace = "::mlir::aud";
-  let genSpecializedAttr = 0;   // vamos definir o attr manualmente
+  let genSpecializedAttr = 0;
 }
 
 def Aud_WaveShapeAttr : EnumAttr<Aud_Dialect, Aud_WaveShape, "wave"> {

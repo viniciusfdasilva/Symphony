@@ -30,11 +30,12 @@ struct TransposeLowering : OpConversionPattern<TransposeOp> {
                   ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
 
-    auto osc = op.getFreq().getDefiningOp<OscOp>();
+    auto osc = op.getInput().getDefiningOp<OscOp>();
     if (!osc)
       return rw.notifyMatchFailure(op, "input must come directly from aud.osc");
 
     WaveShape shape = osc.getShape();
+    double duty = osc.getDutyAttr().getValueAsDouble();
     auto ty = cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
     Value out = allocSignal(rw, loc, ty);
 
@@ -45,7 +46,7 @@ struct TransposeLowering : OpConversionPattern<TransposeOp> {
 
     buildLoop(rw, loc, signalLength(rw, loc, ty),
               [&](OpBuilder &b, Location l, Value i) {
-                Value s = generateWave(shape, k, b, l, i);
+                Value s = generate_sound(shape, k, b, l, i, duty);
                 memref::StoreOp::create(b, l, s, out, ValueRange{i});
     });
 
@@ -69,6 +70,7 @@ struct OscLowering : OpConversionPattern<OscOp> {
 
     double freq = op.getFreqAttr().getValueAsDouble();
     WaveShape shape = op.getShape();
+    double duty = op.getDutyAttr().getValueAsDouble();
 
     // O comprimento vem do tipo de resultado (OscOp::verify garante tipo estático).
     Value out = allocSignal(rw, loc, ty);
@@ -77,7 +79,7 @@ struct OscLowering : OpConversionPattern<OscOp> {
     Value kV = arith::ConstantOp::create(rw, loc, rw.getF32FloatAttr(k));
 
     buildLoop(rw, loc, signalLength(rw, loc, ty), [&](OpBuilder &b, Location l, Value i) {
-      Value s = generateWave(shape, kV, b, l, i);
+      Value s = generate_sound(shape, kV, b, l, i, duty);
       memref::StoreOp::create(b, l, s, out, ValueRange{i});
     });
 

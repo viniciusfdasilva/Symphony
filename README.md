@@ -27,11 +27,17 @@ Actually `Symphony` provides two operations:
 ## Example (illustrative syntax)
 
 ```mlir
-// Defining a signal as a frequency and modifying its gain
-func.func @fx() -> !aud.sig<f32> attributes {llvm.emit_c_interface} {
-  %a = aud.osc {freq = 440.0 : f32} : !aud.sig<f32>  
-  %o = aud.gain %a {db = -6.0 : f32} : !aud.sig<f32>
-  return %o : !aud.sig<f32>
+func.func @main() -> !aud.sig<f32, 48000> attributes {llvm.emit_c_interface} {
+  %t = func.call @fx() : () -> !aud.sig<f32, 48000>
+  return %t : !aud.sig<f32, 48000>
+}
+
+func.func @fx() -> !aud.sig<f32, 48000> attributes {llvm.emit_c_interface} {
+  %a = aud.osc {shape = #aud.wave<sine>, freq = 440.0  : f32, duty = 0.25 : f32} : !aud.sig<f32, 48000>  
+  %b = aud.osc {shape = #aud.wave<sine>, freq = 554.36 : f32, duty = 0.25 : f32} : !aud.sig<f32, 48000>
+  %x = aud.add %a, %b : !aud.sig<f32, 48000>
+  %o = aud.gain %x {db = -6.0 : f32} : !aud.sig<f32, 48000>
+  return %o : !aud.sig<f32, 48000>
 }
 ```
 

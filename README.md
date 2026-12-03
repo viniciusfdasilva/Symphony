@@ -41,15 +41,32 @@ func.func @fx() -> !aud.sig<f32, 48000> attributes {llvm.emit_c_interface} {
 }
 ```
 
+## MLIR - Nokia Tune 
+
 ```mlir
-// Creating an A major chord by first summing the frequencies of the cluster `A + C#` (a major third), then adding `E`, the fifth of the A major scale.
-func.func @fx() -> !aud.sig<f32> attributes {llvm.emit_c_interface} {
-  %a4       = aud.osc {freq = 220.0  : f32, shape = "sine"} : !aud.sig<f32>
-  %c5_sharp = aud.osc {freq = 554.37 : f32, shape = "sine"} : !aud.sig<f32>
-  %e5       = aud.osc {freq = 659.25 : f32, shape = "sine"} : !aud.sig<f32>
-  %cluster  = aud.add %a4, %c5_sharp : !aud.sig<f32>
-  %a_chord  = aud.add %c5_sharp, %e5 : !aud.sig<f32>
-  return %a_chord : !aud.sig<f32>
+// Nokia Tune (Gran Vals) - 13 notes, 146400 samples = 3.05 s at 48000 Hz.
+func.func @fx() -> !aud.sig<f32, 146400> attributes {llvm.emit_c_interface} {
+  %n0  = aud.osc {freq = 1318.51 : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 6000>   // E6
+  %n1  = aud.osc {freq = 1174.66 : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 6000>   // D6
+  %n2  = aud.osc {freq = 739.99  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 12000>  // F#5
+  %n3  = aud.osc {freq = 830.61  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 12000>  // G#5
+  %n4  = aud.osc {freq = 1108.73 : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 6000>   // C#6
+  %n5  = aud.osc {freq = 987.77  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 6000>   // B5
+  %n6  = aud.osc {freq = 587.33  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 12000>  // D5
+  %n7  = aud.osc {freq = 659.26  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 12000>  // E5
+  %n8  = aud.osc {freq = 987.77  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 6000>   // B5
+  %n9  = aud.osc {freq = 880.00  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 6000>   // A5
+  %n10 = aud.osc {freq = 554.37  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 12000>  // C#5
+  %n11 = aud.osc {freq = 659.26  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 12000>  // E5
+  %n12 = aud.osc {freq = 880.00  : f32, shape = #aud.wave<triangle>} : !aud.sig<f32, 38400>  // A5
+
+  %out = aud.concat %n0, %n1, %n2, %n3, %n4, %n5, %n6, %n7, %n8, %n9, %n10, %n11, %n12
+    : !aud.sig<f32, 6000>, !aud.sig<f32, 6000>, !aud.sig<f32, 12000>, !aud.sig<f32, 12000>,
+      !aud.sig<f32, 6000>, !aud.sig<f32, 6000>, !aud.sig<f32, 12000>, !aud.sig<f32, 12000>,
+      !aud.sig<f32, 6000>, !aud.sig<f32, 6000>, !aud.sig<f32, 12000>, !aud.sig<f32, 12000>,
+      !aud.sig<f32, 38400> -> !aud.sig<f32, 146400>
+
+  return %out : !aud.sig<f32, 146400>
 }
 ```
 
